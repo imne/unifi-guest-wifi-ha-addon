@@ -15,7 +15,7 @@ awk -v v="$v" '
     for (i = s; i <= n; i++) {
       l = lines[i]
       if (l == "") { print out; print ""; out = ""; continue }
-      if (out != "" && l !~ /^- / && l !~ /^\*\*/) { sub(/^ +/, "", l); out = out " " l }
+      if (out != "" && l !~ /^ *- / && l !~ /^\*\*/) { sub(/^ +/, "", l); out = out " " l }
       else { if (out != "") print out; out = l }
     }
     if (out != "") print out
