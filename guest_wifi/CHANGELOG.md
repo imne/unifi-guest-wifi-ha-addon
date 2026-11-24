@@ -3,6 +3,22 @@
 What changed in each version of Unifi Guest Wi-Fi Voucher Generator, newest first. Home Assistant shows this
 when an update is offered and on the add-on's Changelog tab.
 
+## 1.5.0 (2026-11-24)
+
+- **Dashboard card: a new token stays on the main view for 15 minutes.** After that the
+  large code and its Copy button disappear from the top of the card, and the token moves
+  to the history. The card says how many minutes are left.
+- **Tokens in the history can be copied.** Each unused or in-use token in the history has
+  its own Copy button.
+- While a token is on the main view it is not listed in the history as well.
+- New card setting `recent_minutes` to change the 15 minutes.
+
+**Good to know:** if the History switch on a card is off, a token is no longer visible on
+that card once its 15 minutes are up. Switch History on to see and copy it.
+
+**After updating:** restart the add-on, then reload the dashboard in your browser (hard
+refresh if the old card still shows).
+
 ## 1.4.0 (2026-11-21)
 
 - **Everyone can generate tokens**, not only administrators.

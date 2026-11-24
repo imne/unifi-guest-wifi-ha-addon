@@ -85,7 +85,8 @@ Then edit a dashboard, choose **Add card** and search for "guest":
 
 ![The Guest WiFi card with a live preview in Home Assistant's card picker](blog/images/06-card-picker.jpg)
 
-The card shows the latest token with a Copy button and makes a new one with one tap. The
+The card makes a new token with one tap and shows it large, with a Copy button, for 15
+minutes. After that the token moves to the history, where it can still be copied. The
 **History** switch on the card turns the list of recent tokens on or off.
 
 ![The Guest WiFi dashboard card showing the latest token and a history of recent ones](blog/images/05-dashboard-card.jpg)

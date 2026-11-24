@@ -9,6 +9,7 @@
 //   script: script.guest_wifi_generate_token   # optional, see below
 //   show_history: true         # optional, whether the history starts switched on
 //   history_count: 5           # optional, how many tokens the history lists (1-10)
+//   recent_minutes: 15         # optional, how long a new token stays on the main view
 //
 // The history lists the newest tokens and whether each is unused, in use or expired. The
 // "History" switch on the card turns it on or off; each browser remembers its choice.
@@ -21,6 +22,8 @@ const SENSOR = 'sensor.guest_wifi_last_token';
 const TOKENS_SENSOR = 'sensor.guest_wifi_tokens';
 const EVENT = 'guest_wifi_generate';
 const DEFAULT_SCRIPT = 'script.guest_wifi_generate_token';
+// A new token is shown large on the main view for this long, then it moves to the history
+const RECENT_MINUTES = 15;
 const STATUS = { unused: 'Unused', in_use: 'In use', expired: 'Expired' };
 const LIFETIMES = [[60, '1 hour'], [240, '4 hours'], [1440, '1 day'], [4320, '3 days'], [10080, '1 week'], [43200, '30 days']];
 const lifetimeLabel = (min) => (LIFETIMES.find(([m]) => m === Number(min)) || [0, `${min} min`])[1];
@@ -38,8 +41,9 @@ class GuestWifiCard extends HTMLElement {
         { name: 'script', selector: { entity: { domain: 'script' } } },
         { name: 'show_history', selector: { boolean: {} } },
         { name: 'history_count', selector: { number: { min: 1, max: 10, mode: 'box' } } },
+        { name: 'recent_minutes', selector: { number: { min: 1, max: 1440, mode: 'box', unit_of_measurement: 'min' } } },
       ],
-      computeLabel: (s) => ({ title: 'Title', lifetime_minutes: 'Default lifetime', devices: 'Devices per token', note: 'Note', script: 'Script to generate with (optional)', show_history: 'History switched on to start with', history_count: 'Tokens in the history' }[s.name]),
+      computeLabel: (s) => ({ title: 'Title', lifetime_minutes: 'Default lifetime', devices: 'Devices per token', note: 'Note', script: 'Script to generate with (optional)', show_history: 'History switched on to start with', history_count: 'Tokens in the history', recent_minutes: 'Minutes a new token stays on the main view' }[s.name]),
     };
   }
 
@@ -55,6 +59,8 @@ class GuestWifiCard extends HTMLElement {
     this._busy = false;
     this._error = '';
     this._pending = null;
+    this._recentMs = Math.min(Math.max(Number(this._config.recent_minutes) || RECENT_MINUTES, 1), 1440) * 60000;
+    this._fresh = null;   // the token this card just made: { code, lifetime_minutes, at }
     this._build();
     this._update();
   }
@@ -63,9 +69,16 @@ class GuestWifiCard extends HTMLElement {
     this._hass = hass;
     const s = hass.states[SENSOR];
     // The add-on answers through the sensor, tagged with our request id
-    if (this._pending && s && s.attributes.request_id === this._pending) this._finish(s.attributes.error || '');
+    if (this._pending && s && s.attributes.request_id === this._pending) {
+      const error = s.attributes.error || '';
+      if (!error) this._fresh = { code: s.state, lifetime_minutes: s.attributes.lifetime_minutes, at: Date.now() };
+      this._finish(error);
+    }
     this._update();
   }
+
+  disconnectedCallback() { clearTimeout(this._tick); }
+  connectedCallback() { this._update(); }
 
   getCardSize() { return this._showHistory ? 6 : 3; }
   getGridOptions() { return { columns: 6, min_columns: 4, min_rows: 3 }; }
@@ -82,7 +95,8 @@ class GuestWifiCard extends HTMLElement {
         .toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary-color); cursor: pointer; }
         .history { border-top: 1px solid var(--divider-color); padding-top: 8px; display: flex; flex-direction: column; }
         .history .empty { color: var(--secondary-text-color); font-size: .9em; text-align: center; padding: 6px 0; }
-        .item { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; padding: 7px 0; }
+        .item { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 10px; padding: 7px 0; }
+        .item button { height: 28px; padding: 0 9px; font-size: .8em; border-radius: 6px; }
         .item + .item { border-top: 1px solid var(--divider-color); }
         .item .c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-weight: 600; letter-spacing: .04em; user-select: all; }
         .item .meta { color: var(--secondary-text-color); font-size: .8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -135,19 +149,52 @@ class GuestWifiCard extends HTMLElement {
   _update() {
     if (!this.shadowRoot || !this._hass) return;
     const $ = (id) => this.shadowRoot.getElementById(id);
-    const s = this._hass.states[SENSOR];
-    const code = s && !['unknown', 'unavailable', ''].includes(s.state) ? s.state : '';
-    $('code').textContent = code || 'No token yet';
+    const main = this._mainToken();
+    const code = main ? main.code : '';
+    const minutes = Math.round(this._recentMs / 60000);
+    $('code').textContent = code || (this._tokens().length ? 'No new token' : 'No token yet');
     $('code').classList.toggle('empty', !code);
-    const a = s ? s.attributes : {};
-    $('sub').textContent = code && a.lifetime_minutes
-      ? `Valid for ${lifetimeLabel(a.lifetime_minutes)} from first use${a.count > 1 ? ` · ${a.count} tokens made` : ''}` : '';
+    if (main) {
+      const left = Math.max(1, Math.ceil((main.until - Date.now()) / 60000));
+      $('sub').textContent = [main.lifetime_minutes ? `Valid for ${lifetimeLabel(main.lifetime_minutes)} from first use` : '',
+        `shown here for ${left} more min`].filter(Boolean).join(' · ');
+    } else {
+      $('sub').textContent = this._tokens().length
+        ? `New tokens show here for ${minutes} min, then move to the history${this._showHistory ? '' : ' (switch it on above)'}` : '';
+    }
     $('copy').hidden = !code;
+    // Come back when the minute count changes or the token's time on the main view is up
+    clearTimeout(this._tick);
+    if (main && this.isConnected) this._tick = setTimeout(() => this._update(), Math.min(Math.max(main.until - Date.now(), 0), 30000) + 250);
     $('error').textContent = this._error;
     $('error').hidden = !this._error;
     $('generate').disabled = this._busy;
     $('generate').textContent = this._busy ? 'Generating…' : 'New token';
     this._renderHistory();
+  }
+
+  // Tokens published by the add-on, newest first
+  _tokens() {
+    const t = this._hass.states[TOKENS_SENSOR];
+    return t && Array.isArray(t.attributes.tokens) ? t.attributes.tokens : [];
+  }
+
+  // The token for the main view: the newest one made less than recent_minutes ago, or null.
+  // Returns { code, lifetime_minutes, until } where "until" is when it moves to the history.
+  _mainToken() {
+    const now = Date.now();
+    let main = null;
+    for (const tok of this._tokens()) {
+      const made = Date.parse(tok.created_at);
+      if (tok.status === 'expired' || Number.isNaN(made)) continue;
+      if (now - made < this._recentMs) { main = { code: tok.code, lifetime_minutes: tok.lifetime_minutes, made, until: made + this._recentMs }; break; }
+    }
+    // The token this card just made may not be in the add-on's list yet
+    const f = this._fresh;
+    if (f && now - f.at < this._recentMs && (!main || (main.code !== f.code && f.at > main.made))) {
+      main = { code: f.code, lifetime_minutes: f.lifetime_minutes, made: f.at, until: f.at + this._recentMs };
+    }
+    return main;
   }
 
   _renderHistory() {
@@ -156,7 +203,10 @@ class GuestWifiCard extends HTMLElement {
     if (!this._showHistory) return;
     const t = this._hass.states[TOKENS_SENSOR];
     const count = Math.min(Math.max(Number(this._config.history_count) || 5, 1), 10);
-    const tokens = t && Array.isArray(t.attributes.tokens) ? t.attributes.tokens.slice(0, count) : null;
+    // The token on the main view is not history yet
+    const main = this._mainToken();
+    const tokens = t && Array.isArray(t.attributes.tokens)
+      ? t.attributes.tokens.filter((tok) => !main || tok.code !== main.code).slice(0, count) : null;
     const json = JSON.stringify(tokens);
     if (json === this._tokensJson) return;   // unchanged: keep the DOM (and any text selection)
     this._tokensJson = json;
@@ -164,7 +214,7 @@ class GuestWifiCard extends HTMLElement {
     if (!tokens || !tokens.length) {
       const empty = document.createElement('div');
       empty.className = 'empty';
-      empty.textContent = tokens ? 'No tokens yet' : 'History is not available yet. Is the add-on running?';
+      empty.textContent = tokens ? (main ? 'No earlier tokens' : 'No tokens yet') : 'History is not available yet. Is the add-on running?';
       return box.append(empty);
     }
     for (const tok of tokens) {
@@ -182,6 +232,15 @@ class GuestWifiCard extends HTMLElement {
       badge.className = `badge ${STATUS[tok.status] ? tok.status : 'unused'}`;
       badge.textContent = STATUS[tok.status] || tok.status;
       row.append(code, meta, badge);
+      if (tok.status !== 'expired') {
+        const copy = document.createElement('button');
+        copy.textContent = 'Copy';
+        copy.title = `Copy ${tok.code}`;
+        copy.addEventListener('click', () => this._copyText(tok.code, copy, code));
+        row.append(copy);
+      } else {
+        row.append(document.createElement('span'));
+      }
       box.append(row);
     }
   }
@@ -211,7 +270,9 @@ class GuestWifiCard extends HTMLElement {
       const script = this._config.script || (this._hass.states[DEFAULT_SCRIPT] ? DEFAULT_SCRIPT : '');
       if (script) {
         const res = await this._hass.callService('script', String(script).replace(/^script\./, ''), data, undefined, false, true);
-        this._finish((res && res.response && res.response.error) || '');
+        const r = (res && res.response) || {};
+        if (!r.error && r.code) this._fresh = { code: r.code, lifetime_minutes: this._lifetime, at: Date.now() };
+        this._finish(r.error || '');
       } else {
         this._pending = `card-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
         this._timer = setTimeout(() => this._finish('The Unifi Guest Wi-Fi Voucher Generator add-on did not answer. Is it running?'), 30000);
@@ -225,15 +286,17 @@ class GuestWifiCard extends HTMLElement {
     }
   }
 
-  async _copy() {
-    const code = this.shadowRoot.getElementById('code').textContent;
-    const btn = this.shadowRoot.getElementById('copy');
-    try { await navigator.clipboard.writeText(code); btn.textContent = 'Copied'; }
+  _copy() {
+    return this._copyText(this.shadowRoot.getElementById('code').textContent, this.shadowRoot.getElementById('copy'), this.shadowRoot.getElementById('code'));
+  }
+
+  // Copies text; on plain http (no clipboard access) selects it so it can be copied by hand
+  async _copyText(text, btn, node) {
+    try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
     catch {
-      // No clipboard access (plain http): select the code so it can be copied by hand
       const sel = this.shadowRoot.getSelection ? this.shadowRoot.getSelection() : window.getSelection();
       const range = document.createRange();
-      range.selectNodeContents(this.shadowRoot.getElementById('code'));
+      range.selectNodeContents(node);
       sel.removeAllRanges(); sel.addRange(range);
       btn.textContent = 'Selected';
     }

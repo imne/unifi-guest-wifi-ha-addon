@@ -61,8 +61,9 @@ per hour.
 
 ## Dashboard card
 
-The add-on installs a **Guest WiFi** card: it shows the latest token with a Copy button
-and makes a new one with one tap. Below that it can list a **history** of the newest
+The add-on installs a **Guest WiFi** card: it makes a new token with one tap and shows it
+large, with a Copy button, for 15 minutes. After that the token moves to the history,
+where it can still be copied. Below that it can list a **history** of the newest
 tokens, each marked **Unused**, **In use** (with the time it ends) or **Expired**. The
 **History** switch at the top of the card turns the list on or off; each browser
 remembers its own choice. The list refreshes about once a minute.
@@ -74,6 +75,7 @@ remembers its own choice. The list refreshes about once a minute.
 
 Card settings: title, default lifetime, devices per token, note, whether the history
 starts switched on (`show_history`), how many tokens it lists (`history_count`, up to 10),
+how long a new token stays on the main view (`recent_minutes`, 15 by default),
 and **script** (only needed if you want the card to use your own script).
 
 The card is copied to `www/guest-wifi-manager/` in your Home Assistant configuration and
