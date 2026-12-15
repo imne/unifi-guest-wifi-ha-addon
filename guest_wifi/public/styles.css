@@ -58,8 +58,9 @@ main { max-width: 860px; margin: 0 auto; padding: 8px 16px 64px; }
 
 .hero { text-align: center; margin: 12px 0 32px; }
 .hero-icon { width: 76px; height: 76px; color: var(--accent); }
-.hero h1 { font-family: var(--serif); font-size: clamp(32px, 6vw, 50px); margin: 8px 0 6px; letter-spacing: -.01em; }
-.hero p { margin: 0; color: var(--muted); font-size: 18px; }
+.hero h1 { font-family: var(--serif); font-size: clamp(32px, 6vw, 50px); margin: 8px 0 6px; letter-spacing: -.01em; text-wrap: balance; }
+.hero p { margin: 0; color: var(--muted); font-size: 18px; text-wrap: pretty; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .card {
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
@@ -89,7 +90,10 @@ input.plain { background-image: none; padding-right: 16px; }
 .stepper:focus-within, .select select:focus, select.plain:focus, input.plain:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .more { grid-column: 1 / -1; font-size: 14px; }
-.more summary { cursor: pointer; color: var(--muted); width: max-content; }
+.more summary { cursor: pointer; color: var(--muted); width: max-content; min-height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 12px; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary::before { content: ""; width: 0; height: 0; border-left: 6px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s ease; }
+.more[open] summary::before { transform: rotate(90deg); }
 .more-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin-top: 16px; }
 
 .primary {
@@ -127,7 +131,7 @@ input.plain { background-image: none; padding-right: 16px; }
 .result-title p { margin: 0; font-size: 15px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .ghost {
-  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; cursor: pointer; white-space: nowrap;
   background: var(--card); border: 1px solid var(--border-strong); border-radius: 10px; font-size: 15px;
 }
 .ghost:hover { background: var(--row); }
@@ -137,7 +141,7 @@ input.plain { background-image: none; padding-right: 16px; }
 .tokens li > svg { color: var(--muted); }
 .code { font-family: var(--mono); font-size: 20px; font-weight: 600; letter-spacing: .06em; flex: 1; }
 .icon-btn {
-  width: 42px; height: 38px; display: grid; place-items: center; cursor: pointer; flex: none;
+  width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; flex: none;
   background: var(--card); border: 1px solid var(--border-strong); border-radius: 9px; color: var(--muted);
 }
 .icon-btn:hover { color: var(--text); }
@@ -145,13 +149,14 @@ input.plain { background-image: none; padding-right: 16px; }
 .icon-btn svg { width: 18px; height: 18px; }
 
 /* Recent */
-.recent-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.recent-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .recent h2 { margin: 0; font-size: 18px; }
-.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 4px; }
+.link { background: none; border: 0; color: var(--accent); cursor: pointer; min-height: 44px; padding: 0 12px; margin-right: -12px; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-td { padding: 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td.c-action { padding-right: 0; width: 44px; }
 td.note { white-space: normal; max-width: 220px; overflow-wrap: anywhere; }
 td .code { font-size: 15px; }
 tr:last-child td { border-bottom: 0; }
@@ -173,12 +178,39 @@ tr:last-child td { border-bottom: 0; }
   .card { padding: 20px 16px; }
   .generator, .more-grid { grid-template-columns: 1fr; gap: 18px; }
   .divider { display: none; }
-  .hero-icon { width: 60px; height: 60px; }
-  .hero p { font-size: 16px; }
+  /* A compact header: the form is what people came for */
+  main { padding-top: 0; }
+  .hero { margin: 4px 0 16px; display: flex; align-items: center; justify-content: center; gap: 10px; text-align: left; }
+  .hero-icon { width: 32px; height: 32px; }
+  .hero h1 { font-size: 22px; line-height: 1.2; margin: 0; }
+  .hero p { display: none; }
+  /* Copy all gets its own row; the two rarer actions share the next */
   .actions { width: 100%; }
-  .actions .ghost { flex: 1; justify-content: center; padding: 0 10px; }
+  .actions .ghost { flex: 1 1 0; justify-content: center; padding: 0 10px; }
+  .actions #copy-all { flex-basis: 100%; }
   .code { font-size: 17px; }
   .tokens li { padding-left: 14px; gap: 12px; }
+
+  /* Recent on a phone: each token is a small block instead of a table row, so who it is
+     for, its status and the revoke button are all on screen without sideways scrolling.
+       note ............ [revoke]
+       12345-67890
+       (status)  1 Day  made 15 Dec, 19:06 */
+  .table-wrap { overflow: visible; }
+  .recent table, .recent tbody { display: block; }
+  .recent thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .recent tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .recent tr:last-child { border-bottom: 0; padding-bottom: 0; }
+  .recent td { display: block; padding: 0; border: 0; white-space: normal; }
+  .recent td.c-note { order: 1; flex: 1 1 0; min-width: 0; max-width: none; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .recent td.c-action { order: 2; flex: none; width: 44px; }
+  .recent td.c-code { order: 3; flex: 0 0 100%; margin-top: -6px; }
+  .recent td.c-code .code { font-size: 17px; }
+  .recent td.c-status { order: 4; }
+  .recent td.c-life { order: 5; color: var(--muted); }
+  .recent td.c-created { order: 6; }
+  .recent td.c-created::before { content: "made "; }
+  .recent td.c-empty { flex: 1 1 100%; padding: 6px 0; }
 }
 
 @media print {

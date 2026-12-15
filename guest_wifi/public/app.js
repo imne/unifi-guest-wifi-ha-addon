@@ -149,23 +149,24 @@ async function loadRecent() {
   try {
     const { vouchers } = await api('GET', 'api/vouchers?limit=50');
     if (!vouchers.length) {
-      body.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'muted' }, 'No tokens yet. Generate some above.')));
+      body.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'c-empty muted' }, 'No tokens yet. Generate some above.')));
       return;
     }
     body.replaceChildren(...vouchers.map((v) => {
       const [cls, label] = status(v);
       return el('tr', {},
-        el('td', {}, el('span', { class: 'code' }, fmtCode(v.code))),
-        el('td', {}, el('span', { class: `badge ${cls}` }, label)),
-        el('td', {}, lifetimeLabel(v.timeLimitMinutes)),
-        el('td', { class: 'note' }, noteOf(v.name)),
-        el('td', { class: 'muted' }, fmtDate(v.createdAt)),
-        el('td', {},
+        // The classes let the phone layout place each cell (see "Recent on a phone" in styles.css)
+        el('td', { class: 'c-code' }, el('span', { class: 'code' }, fmtCode(v.code))),
+        el('td', { class: 'c-status' }, el('span', { class: `badge ${cls}` }, label)),
+        el('td', { class: 'c-life' }, lifetimeLabel(v.timeLimitMinutes)),
+        el('td', { class: 'c-note note' }, noteOf(v.name)),
+        el('td', { class: 'c-created muted' }, fmtDate(v.createdAt)),
+        el('td', { class: 'c-action' },
           el('button', { type: 'button', class: 'icon-btn danger', title: 'Revoke', 'aria-label': `Revoke ${fmtCode(v.code)}`, onclick: () => revoke(v) }, icon('trash'))),
       );
     }));
   } catch (ex) {
-    body.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'muted' }, ex.message)));
+    body.replaceChildren(el('tr', {}, el('td', { colspan: 6, class: 'c-empty muted' }, ex.message)));
   }
 }
 $('#refresh').addEventListener('click', loadRecent);

@@ -3,6 +3,20 @@
 What changed in each version of Unifi Guest Wi-Fi Voucher Generator, newest first. Home Assistant shows this
 when an update is offered and on the add-on's Changelog tab.
 
+## 1.6.0 (2026-12-15)
+
+The **Guest WiFi** page now works properly on a phone.
+
+- **Recent tokens fit the screen.** On a phone each token is shown as a small block: who it
+  is for, the code, its status and the revoke button. Before, the note and the revoke
+  button were off-screen and you had to scroll sideways to find them.
+- **Bigger buttons.** Copy, revoke, Refresh and "More options" are now at least 44 pixels
+  tall and wide, so they are easier to tap.
+- **The form starts near the top on a phone.** The large heading is now a compact one, so
+  you no longer scroll past it to reach the form.
+- "Copy All", "Download CSV" and "Print" no longer break onto two lines on narrow screens.
+- Nothing changes on a computer screen apart from the slightly larger buttons.
+
 ## 1.5.1 (2026-12-15)
 
 - **Fixed: the dashboard card and automations could stop working until the add-on was
