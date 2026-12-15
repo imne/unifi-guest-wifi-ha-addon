@@ -133,6 +133,9 @@ More detail on every option is on the add-on's **Documentation** tab
   Check the address and that the two are on networks that can talk to each other.
 - **"The router did not accept that API key"**: create a new key in UniFi and enter it again.
 - **The certificate could not be verified**: turn off "Verify the router's certificate".
+- **The card or an automation gets no answer, but the Guest WiFi page works**: the add-on
+  lost its connection to Home Assistant. From version 1.5.1 it reconnects by itself within
+  a minute; the add-on's Log tab says when. Restarting the add-on also fixes it.
 - **The card is not in the card picker**: reload the browser page; if the add-on's log
   asked for a Home Assistant restart, do that first.
 - **Installing without GitHub**: copy the `guest_wifi` folder to `/addons/guest_wifi` on the

@@ -3,6 +3,22 @@
 What changed in each version of Unifi Guest Wi-Fi Voucher Generator, newest first. Home Assistant shows this
 when an update is offered and on the add-on's Changelog tab.
 
+## 1.5.1 (2026-12-15)
+
+- **Fixed: the dashboard card and automations could stop working until the add-on was
+  restarted.** If the add-on's connection to Home Assistant went quiet without closing (for
+  example while the network or Home Assistant restarted), the add-on did not notice and
+  never reconnected. The **Guest WiFi** page kept working, which hid the problem.
+- The add-on now checks that connection every 30 seconds, proves every 5 minutes that
+  requests really arrive, and reconnects by itself when they do not.
+- The card no longer waits forever: after 45 seconds without an answer it says so.
+- The **Guest WiFi** page shows a notice while the add-on is reconnecting.
+- Clearer log: every line about Home Assistant now has a time, and a failed router request
+  says what actually went wrong instead of always "Could not reach the router".
+- Router requests no longer reuse an idle connection, which the router may have closed.
+
+**After updating:** restart the add-on. Nothing else to do.
+
 ## 1.5.0 (2026-11-24)
 
 - **Dashboard card: a new token stays on the main view for 15 minutes.** After that the

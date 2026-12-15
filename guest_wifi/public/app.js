@@ -217,6 +217,7 @@ $('#setup').addEventListener('submit', async (e) => {
   try {
     const cfg = await api('GET', 'api/config');
     state.routerUrl = cfg.routerUrl || '';
+    $('#link-warning').hidden = cfg.haLink !== false;
     state.verifyTls = Boolean(cfg.verifyTls);
     // Set on the add-on's Configuration tab: nothing to change in the app
     $('#open-setup').hidden = Boolean(cfg.managed) || !cfg.isAdmin;

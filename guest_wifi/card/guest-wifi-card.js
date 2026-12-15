@@ -269,7 +269,11 @@ class GuestWifiCard extends HTMLElement {
     try {
       const script = this._config.script || (this._hass.states[DEFAULT_SCRIPT] ? DEFAULT_SCRIPT : '');
       if (script) {
-        const res = await this._hass.callService('script', String(script).replace(/^script\./, ''), data, undefined, false, true);
+        // The script answers within 30 seconds even when the add-on does not; never wait forever
+        const res = await Promise.race([
+          this._hass.callService('script', String(script).replace(/^script\./, ''), data, undefined, false, true),
+          new Promise((_, reject) => { setTimeout(() => reject(new Error('no-answer')), 45000); }),
+        ]);
         const r = (res && res.response) || {};
         if (!r.error && r.code) this._fresh = { code: r.code, lifetime_minutes: this._lifetime, at: Date.now() };
         this._finish(r.error || '');
@@ -280,7 +284,10 @@ class GuestWifiCard extends HTMLElement {
       }
     } catch (err) {
       const unauthorized = err && (err.status_code === 401 || err.code === 'unauthorized' || /unauthor/i.test(String(err.message || err.body?.message || '')));
-      this._finish(unauthorized
+      const noAnswer = err && err.message === 'no-answer';
+      this._finish(noAnswer
+        ? 'No answer after 45 seconds. The add-on may be reconnecting to Home Assistant: try again in a minute, or restart the add-on.'
+        : unauthorized
         ? 'Only administrators can generate tokens from this card right now. Ask one to turn on "Create the token script" in the add-on\'s configuration.'
         : `Could not generate a token: ${err && (err.message || err.body?.message) || 'unknown error'}`);
     }

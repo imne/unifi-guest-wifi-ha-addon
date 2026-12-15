@@ -45,7 +45,9 @@ const LIFETIMES = [
 const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 
 // --- Router connection (set in the app, saved to settingsFile) -------------------
-const makeAgent = (verifyTls) => new https.Agent({ rejectUnauthorized: Boolean(verifyTls), keepAlive: true });
+// A fresh connection per request: requests are rare, and a connection kept open can go
+// stale (the router drops idle ones) and make the next request fail.
+const makeAgent = (verifyTls) => new https.Agent({ rejectUnauthorized: Boolean(verifyTls), keepAlive: false });
 
 // "192.168.1.1" or "https://unifi.example:8443" -> origin, or null if it is not usable
 function routerOrigin(input) {
@@ -216,7 +218,10 @@ function describeError(err) {
   const where = managed ? "on the add-on's Configuration tab" : 'under Router settings';
   if (/certificate|self.signed|CERT_/i.test(`${err.code} ${err.message}`)) return `The router's certificate could not be verified. Turn off certificate verification ${where}`;
   if (s === 401 || s === 403) return `The router does not accept the API key. Update it ${where}`;
-  return `Could not reach the router${router ? ` at ${new URL(router.url).host}` : ''}`;
+  if (s) return `The router answered with an error (HTTP ${s})`;
+  // A network error has a code (ECONNRESET, ETIMEDOUT, EHOSTUNREACH ...) or is our own timeout
+  if (err.code || /timed out/i.test(String(err.message))) return `Could not reach the router${router ? ` at ${new URL(router.url).host}` : ''}`;
+  return `Something went wrong inside the add-on (${String(err.message).slice(0, 120)})`;
 }
 
 // --- HTTP helpers -------------------------------------------------------------
@@ -323,6 +328,8 @@ async function handle(req, res) {
     return send(res, 200, {
       user: { name: user.name }, isAdmin: admin === true, lifetimes: LIFETIMES, maxCount: config.maxCount, routerUrl: router?.url ?? '', verifyTls: router?.verifyTls ?? false,
       managed, optionsError, needsSetup: !router && !managed,
+      // false while the add-on's link to Home Assistant is down (card and automations wait)
+      haLink: homeAssistant ? homeAssistant.linkOk() : null,
     });
   }
 

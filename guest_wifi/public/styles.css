@@ -113,6 +113,7 @@ input.plain { background-image: none; padding-right: 16px; }
 .setup-actions { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }
 .setup-actions .primary { min-width: 180px; height: 48px; font-size: 17px; }
 
+.banner { max-width: 760px; margin: 0 auto 20px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--warn); color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: 15px; line-height: 1.45; }
 .notice { max-width: 560px; border-color: var(--danger); }
 .notice h2 { margin: 0 0 10px; font-size: 20px; }
 .notice p { margin: 0 0 8px; line-height: 1.5; }

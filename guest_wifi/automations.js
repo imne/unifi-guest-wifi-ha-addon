@@ -39,6 +39,9 @@ const HA = {
   maxPerHour: Number(env('AUTOMATION_MAX_TOKENS_PER_HOUR', '60')),
 };
 const REQUEST_EVENT = 'guest_wifi_generate';
+// The add-on sends itself this event to prove that events from Home Assistant still arrive
+const SELFTEST_EVENT = 'guest_wifi_selftest';
+const SELFTEST_MS = Number(env('SELFTEST_SECONDS', '300')) * 1000;
 const DONE_EVENT = 'guest_wifi_tokens_generated';
 const FAILED_EVENT = 'guest_wifi_generate_failed';
 const SENSOR = 'sensor.guest_wifi_last_token';
@@ -65,7 +68,8 @@ function installCardFile() {
 }
 
 const fmtCode = (c) => (/^\d{10}$/.test(String(c)) ? `${String(c).slice(0, 5)}-${String(c).slice(5)}` : String(c));
-const log = (msg) => console.log(`automations: ${msg}`);
+// Timestamped, because the add-on's log has no times of its own
+const log = (msg) => console.log(`${new Date().toISOString().slice(0, 19).replace('T', ' ')}Z automations: ${msg}`);
 
 export function startAutomations({ createVouchers, listVouchers, describeError, isConfigured, voucherPrefix = 'guest-wifi', dashboardCard = true, createScript = true, adminsOnly = false, version = '0' }) {
   if (!HA.token) { log('off (not running under Home Assistant)'); return null; }
@@ -127,7 +131,7 @@ export function startAutomations({ createVouchers, listVouchers, describeError, 
       });
       lastTokensJson = json;
     } catch (e) {
-      log(`could not refresh the token list: ${e.expose ? e.message : describeError(e)}`);
+      log(`could not refresh the token list: ${e.expose ? e.message : describeError(e)} [${e.code || e.upstreamStatus || e.name}: ${String(e.message).slice(0, 160)}]`);
     } finally {
       refreshing = false;
     }
@@ -252,54 +256,107 @@ export function startAutomations({ createVouchers, listVouchers, describeError, 
     }
   }
 
+  // --- The link to Home Assistant -----------------------------------------------
+  // Card and automation requests arrive as events over one websocket. A websocket can go
+  // quiet without closing (Home Assistant or the network restarting underneath it), so the
+  // add-on does not trust it: it regularly sends itself an event and, if that does not come
+  // back, drops the connection and makes a new one.
+  const link = { ok: false, since: Date.now() };
+  const setLink = (ok) => { if (link.ok !== ok) { link.ok = ok; link.since = Date.now(); } };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
   let retryMs = 2000;
   function connect() {
     let ws;
     try { ws = new WebSocket(HA.wsUrl); }
-    catch (e) { log(`cannot connect: ${e.message}`); return setTimeout(connect, 30000); }
+    catch (e) { log(`cannot connect to Home Assistant: ${e.message}`); return setTimeout(connect, 30000); }
     let ping;
+    let selftest;
+    let dropped = false;
+    let expected = null;   // the self-test event we are waiting for: { nonce, arrived }
     let nextId = 1;
     const waiting = new Map();   // id -> { resolve, reject }
     const call = (type, payload = {}) => new Promise((resolve, reject) => {
+      if (dropped || ws.readyState !== 1) return reject(new Error('not connected'));
       const id = nextId++;
       waiting.set(id, { resolve, reject });
       ws.send(JSON.stringify({ id, type, ...payload }));
       setTimeout(() => { if (waiting.delete(id)) reject(new Error(`${type} timed out`)); }, 15000);
     });
+
+    // Ends this connection and starts a new one, exactly once. It does not wait for the
+    // socket to report that it closed: a dead socket may never do that.
+    const drop = (why) => {
+      if (dropped) return;
+      dropped = true;
+      clearInterval(ping);
+      clearInterval(selftest);
+      if (currentCall === call) currentCall = null;
+      for (const w of waiting.values()) w.reject(new Error('connection closed'));
+      waiting.clear();
+      setLink(false);
+      try { ws.close(); } catch { /* already gone */ }
+      log(`link to Home Assistant lost (${why}); reconnecting in ${Math.round(retryMs / 1000)}s`);
+      setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, 60000);
+    };
+
+    // Sends an event through Home Assistant and waits for it to come back over this socket
+    const runSelfTest = async () => {
+      if (dropped) return;
+      const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const arrived = new Promise((resolve) => { expected = { nonce, resolve }; });
+      try { await api('POST', `/events/${SELFTEST_EVENT}`, { nonce }); }
+      catch (e) { expected = null; return drop(`the self-test could not be sent: ${e.message}`); }
+      const ok = await Promise.race([arrived.then(() => true), sleep(10000).then(() => false)]);
+      expected = null;
+      if (dropped) return;
+      if (!ok) return drop('events from Home Assistant are not arriving');
+      if (!link.ok) {
+        setLink(true);
+        retryMs = 2000;
+        log('link to Home Assistant verified: card and automation requests will arrive');
+      }
+    };
+
     ws.addEventListener('message', (m) => {
+      if (dropped) return;
       let msg;
       try { msg = JSON.parse(m.data); } catch { return; }
       if (msg.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: HA.token }));
-      else if (msg.type === 'auth_invalid') { log(`Home Assistant refused the add-on's token: ${msg.message}`); ws.close(); }
+      else if (msg.type === 'auth_invalid') drop(`Home Assistant refused the add-on's token: ${msg.message}`);
       else if (msg.type === 'auth_ok') {
-        retryMs = 2000;
-        call('subscribe_events', { event_type: REQUEST_EVENT })
-          .then(() => log(`listening for the ${REQUEST_EVENT} event`), (e) => log(`could not subscribe: ${e.message}`));
-        currentCall = call;
-        installCard(call);
-        ensureScript();
-        lastTokensJson = '';   // Home Assistant forgets these sensors when it restarts
-        refreshTokens();
-        ping = setInterval(() => { if (ws.readyState === 1) call('ping').catch(() => ws.close()); }, 30000);
+        Promise.all([
+          call('subscribe_events', { event_type: REQUEST_EVENT }),
+          call('subscribe_events', { event_type: SELFTEST_EVENT }),
+        ]).then(() => {
+          if (dropped) return;
+          log(`listening for the ${REQUEST_EVENT} event`);
+          currentCall = call;
+          installCard(call);
+          ensureScript();
+          lastTokensJson = '';   // Home Assistant forgets these sensors when it restarts
+          refreshTokens();
+          runSelfTest();
+          selftest = setInterval(runSelfTest, SELFTEST_MS);
+          ping = setInterval(() => { call('ping').catch((e) => drop(`no answer to a ping: ${e.message}`)); }, 30000);
+        }, (e) => drop(`could not subscribe to events: ${e.message}`));
       } else if ((msg.type === 'result' || msg.type === 'pong') && waiting.has(msg.id)) {
         const w = waiting.get(msg.id);
         waiting.delete(msg.id);
         if (msg.type === 'pong' || msg.success) w.resolve(msg.result);
         else w.reject(new Error(msg.error?.message || 'request failed'));
+      } else if (msg.type === 'event' && msg.event?.event_type === SELFTEST_EVENT) {
+        if (expected && msg.event.data?.nonce === expected.nonce) expected.resolve();
       } else if (msg.type === 'event' && msg.event?.event_type === REQUEST_EVENT) {
         onRequest(msg.event.data, msg.event.context?.user_id);
       }
     });
-    ws.addEventListener('close', () => {
-      clearInterval(ping);
-      if (currentCall === call) currentCall = null;
-      for (const w of waiting.values()) w.reject(new Error('connection closed'));
-      waiting.clear();
-      setTimeout(connect, retryMs);
-      retryMs = Math.min(retryMs * 2, 60000);
-    });
-    ws.addEventListener('error', () => { /* 'close' follows and retries */ });
+    // A connection that never gets as far as signing in is as useless as a dead one
+    setTimeout(() => { if (!dropped && currentCall !== call) drop('Home Assistant did not finish signing the add-on in'); }, 30000);
+    ws.addEventListener('close', () => drop('the connection closed'));
+    ws.addEventListener('error', () => drop('connection error'));
   }
   connect();
-  return { refreshTokens, isAdmin };
+  return { refreshTokens, isAdmin, linkOk: () => link.ok };
 }
